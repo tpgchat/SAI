@@ -1,4 +1,4 @@
-name: Build SAI APK (Official Repos + JitPack)
+name: Build SAI APK (Pure Official + Source)
 
 on:
   workflow_dispatch:
@@ -29,7 +29,58 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-sai-official-v1-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-sai-official-v2-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Build PseudoApkSigner & Resolve FlexFilter
+        run: |
+          # 1. 从作者 GitHub 源码现场编译 PseudoApkSigner -> app/libs/pseudoapksigner.jar
+          rm -rf /tmp/PseudoApkSigner /tmp/pas_classes
+          git clone https://github.com/Aefyr/PseudoApkSigner.git /tmp/PseudoApkSigner
+          (
+            cd /tmp/PseudoApkSigner
+            git checkout 1.6 2>/dev/null || git checkout v1.6 2>/dev/null || true
+          )
+          mkdir -p /tmp/pas_classes
+          find /tmp/PseudoApkSigner -path "*/src/main/java/*.java" > /tmp/pas_sources.txt
+          if [ ! -s /tmp/pas_sources.txt ]; then
+            find /tmp/PseudoApkSigner -name "*.java" ! -path "*/test/*" ! -path "*/androidTest/*" > /tmp/pas_sources.txt
+          fi
+          javac -source 8 -target 8 -encoding UTF-8 \
+            -classpath "${ANDROID_HOME}/platforms/android-29/android.jar" \
+            -d /tmp/pas_classes @/tmp/pas_sources.txt
+          jar cf app/libs/pseudoapksigner.jar -C /tmp/pas_classes .
+          sed -i '/pseudoapksigner/d' app/build.gradle
+
+          # 2. 检测 FlexFilter 是否在官方源/JitPack，不在则同样从 GitHub 源码现场编译
+          if curl -sfI "https://repo1.maven.org/maven2/com/github/aefyr/flexfilter/flexfilter/0.9-alpha/flexfilter-0.9-alpha.pom" >/dev/null; then
+            echo "FlexFilter found on Maven Central"
+          elif curl -sfI "https://jitpack.io/com/github/Aefyr/FlexFilter/flexfilter/0.9-alpha/flexfilter-0.9-alpha.pom" >/dev/null; then
+            echo "FlexFilter found on JitPack (multi-module)"
+            sed -i "s/com.github.aefyr.flexfilter:flexfilter:0.9-alpha/com.github.Aefyr.FlexFilter:flexfilter:0.9-alpha/g" app/build.gradle
+          elif curl -sfI "https://jitpack.io/com/github/Aefyr/FlexFilter/0.9-alpha/FlexFilter-0.9-alpha.pom" >/dev/null; then
+            echo "FlexFilter found on JitPack (single-module)"
+            sed -i "s/com.github.aefyr.flexfilter:flexfilter:0.9-alpha/com.github.Aefyr:FlexFilter:0.9-alpha/g" app/build.gradle
+          else
+            echo "Building FlexFilter from GitHub source..."
+            rm -rf /tmp/FlexFilter
+            git clone https://github.com/Aefyr/FlexFilter.git /tmp/FlexFilter
+            (
+              cd /tmp/FlexFilter
+              git checkout 0.9-alpha 2>/dev/null || git checkout v0.9-alpha 2>/dev/null || true
+              find . -name "*.gradle" -exec sed -i 's/jcenter()/mavenCentral()/g' {} +
+              find . -name "*.gradle" -exec sed -i -e '/bintray/d' -e '/jfrog/d' -e '/android-maven/d' -e '/publish/d' {} +
+              echo "sdk.dir=${ANDROID_HOME}" > local.properties
+              if [ ! -f ./gradlew ]; then
+                cp "${GITHUB_WORKSPACE}/gradlew" ./
+                cp -r "${GITHUB_WORKSPACE}/gradle" ./
+              fi
+              chmod +x ./gradlew
+              ./gradlew assembleRelease --console=plain
+              find . -path "*/build/outputs/aar/*-release.aar" -exec cp {} "${GITHUB_WORKSPACE}/app/libs/" \;
+            )
+            sed -i '/flexfilter/d' app/build.gradle
+          fi
+          ls -lh app/libs/
 
       - name: Patch Official Repos & Build F-Droid Release
         run: |
