@@ -31,8 +31,20 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-sai-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
 
-      - name: Patch Google Services & Build F-Droid Release
+      - name: Patch Repositories, Google Services & Build F-Droid Release
         run: |
+          python3 - <<'EOF'
+          with open("build.gradle", "r", encoding="utf-8") as f:
+              s = f.read()
+          replacement = '''maven { url "https://maven.aliyun.com/repository/jcenter" }
+                  maven { url "https://maven.aliyun.com/repository/public" }
+                  mavenCentral()
+                  maven { url "https://jitpack.io" }'''
+          s = s.replace("jcenter()", replacement)
+          with open("build.gradle", "w", encoding="utf-8") as f:
+              f.write(s)
+          EOF
+
           sed -i -e '/com.google.gms/d' -e '/com.google.firebase/d' build.gradle app/build.gradle
           sed -i -e '/com.android.billingclient/d' app/build.gradle
 
