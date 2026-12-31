@@ -1,4 +1,4 @@
-name: Build SAI APK (ARMv7 & ARMv8)
+name: Build SAI APK (Official Repos + JitPack)
 
 on:
   workflow_dispatch:
@@ -23,26 +23,33 @@ jobs:
           distribution: 'temurin'
           java-version: '11'
 
-      - name: Gradle Cache
+      - name: Gradle Cache (Clean Official)
         uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-sai-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+          key: gradle-sai-official-v1-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
 
-      - name: Patch Repositories, Google Services & Build F-Droid Release
+      - name: Patch Official Repos & Build F-Droid Release
         run: |
           python3 - <<'EOF'
           with open("build.gradle", "r", encoding="utf-8") as f:
-              s = f.read()
-          replacement = '''maven { url "https://maven.aliyun.com/repository/jcenter" }
-                  maven { url "https://maven.aliyun.com/repository/public" }
-                  mavenCentral()
+              root_g = f.read()
+          replacement = '''mavenCentral()
                   maven { url "https://jitpack.io" }'''
-          s = s.replace("jcenter()", replacement)
+          root_g = root_g.replace("jcenter()", replacement)
           with open("build.gradle", "w", encoding="utf-8") as f:
-              f.write(s)
+              f.write(root_g)
+
+          with open("app/build.gradle", "r", encoding="utf-8") as f:
+              app_g = f.read()
+          app_g = app_g.replace("com.google.android:flexbox:2.0.1", "com.github.google:flexbox-layout:2.0.1")
+          app_g = app_g.replace("def shizuku_version = '11.0.1'", "def shizuku_version = '11.0.3'")
+          app_g = app_g.replace("rikka.shizuku:api:", "dev.rikka.shizuku:api:")
+          app_g = app_g.replace("rikka.shizuku:provider:", "dev.rikka.shizuku:provider:")
+          with open("app/build.gradle", "w", encoding="utf-8") as f:
+              f.write(app_g)
           EOF
 
           sed -i -e '/com.google.gms/d' -e '/com.google.firebase/d' build.gradle app/build.gradle
@@ -60,7 +67,6 @@ jobs:
 
       - name: Sign & Collect Universal APK
         run: |
-          set -x
           RAW_APK=$(find app/build/outputs/apk/fdroid/release -type f -name "*.apk" | head -n 1)
           if [ -z "$RAW_APK" ]; then
             echo "ERROR: Built APK not found!"
