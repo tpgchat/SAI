@@ -33,20 +33,20 @@ jobs:
 
       - name: Build PseudoApkSigner & Resolve FlexFilter
         run: |
-          # 1. 只编译 PseudoApkSigner 核心库（排除演示用的 app/ GUI 模块）
+          # 1. 只编译 PseudoApkSigner 核心库，并补全版本号常量 "1.6"
           rm -rf /tmp/PseudoApkSigner /tmp/pas_classes
           git clone https://github.com/Aefyr/PseudoApkSigner.git /tmp/PseudoApkSigner
           (
             cd /tmp/PseudoApkSigner
             git checkout 1.6 2>/dev/null || git checkout v1.6 2>/dev/null || true
           )
+          find /tmp/PseudoApkSigner -name "Constants.java" -exec sed -i 's/BuildConfig\.VERSION_NAME/"1.6"/g' {} +
+
           mkdir -p /tmp/pas_classes
           find /tmp/PseudoApkSigner -path "*/src/main/java/com/aefyr/pseudoapksigner/*" -name "*.java" > /tmp/pas_sources.txt
           if [ ! -s /tmp/pas_sources.txt ]; then
             find /tmp/PseudoApkSigner -path "*/src/main/java/*.java" ! -path "/tmp/PseudoApkSigner/app/*" > /tmp/pas_sources.txt
           fi
-          echo "Compiling PseudoApkSigner sources:"
-          cat /tmp/pas_sources.txt
           javac -source 8 -target 8 -encoding UTF-8 \
             -classpath "${ANDROID_HOME}/platforms/android-29/android.jar" \
             -d /tmp/pas_classes @/tmp/pas_sources.txt
