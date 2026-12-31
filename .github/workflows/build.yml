@@ -52,8 +52,15 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleFdroidRelease --console=plain --stacktrace
 
+      - name: Setup Java 17 for Signing
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
       - name: Sign & Collect Universal APK
         run: |
+          set -x
           RAW_APK=$(find app/build/outputs/apk/fdroid/release -type f -name "*.apk" | head -n 1)
           if [ -z "$RAW_APK" ]; then
             echo "ERROR: Built APK not found!"
@@ -72,9 +79,9 @@ jobs:
             -keypass 123456 \
             -dname "CN=SAI, OU=Build, O=SAI, L=Unknown, ST=Unknown, C=US"
 
-          BUILD_TOOLS="${ANDROID_HOME}/build-tools/29.0.3"
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)
           mkdir -p out_apk
-          "${BUILD_TOOLS}/zipalign" -p -f 4 "$RAW_APK" aligned.apk
+          "${BUILD_TOOLS}/zipalign" -f 4 "$RAW_APK" aligned.apk
           "${BUILD_TOOLS}/apksigner" sign \
             --ks release.keystore \
             --ks-key-alias sai \
