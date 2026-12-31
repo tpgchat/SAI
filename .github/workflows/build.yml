@@ -1,3 +1,16 @@
+抓到了！看报错路径里的包名：
+> `/tmp/PseudoApkSigner/app/src/main/java/com/aefyr/pseudoapksignergui/...`
+
+原来 `PseudoApkSigner` 这个仓库里除了我们需要的纯 Java 核心库（`com.aefyr.pseudoapksigner`）之外，还带了一个用来演示的 `app/` 测试界面工程（`pseudoapksignergui`）。我们刚才用 `find` 扫源码时不小心把它的 `app/` 演示界面也一起抓进去用 `javac` 编了，它引用了 AndroidX Fragment 界面库，这才报了错。
+
+---
+
+### 修复方法
+只需要把 `find` 条件收窄，**排除掉演示用的 `app/` 目录，只编译 `com/aefyr/pseudoapksigner/` 核心库源码**即可。
+
+把下面修改好的完整脚本替换进 `.github/workflows/build.yml` 再跑一次：
+
+```yaml
 name: Build SAI APK (Pure Official + Source)
 
 on:
@@ -33,7 +46,7 @@ jobs:
 
       - name: Build PseudoApkSigner & Resolve FlexFilter
         run: |
-          # 1. 从作者 GitHub 源码现场编译 PseudoApkSigner -> app/libs/pseudoapksigner.jar
+          # 1. 只编译 PseudoApkSigner 核心库（排除演示用的 app/ GUI 模块）
           rm -rf /tmp/PseudoApkSigner /tmp/pas_classes
           git clone https://github.com/Aefyr/PseudoApkSigner.git /tmp/PseudoApkSigner
           (
@@ -41,10 +54,12 @@ jobs:
             git checkout 1.6 2>/dev/null || git checkout v1.6 2>/dev/null || true
           )
           mkdir -p /tmp/pas_classes
-          find /tmp/PseudoApkSigner -path "*/src/main/java/*.java" > /tmp/pas_sources.txt
+          find /tmp/PseudoApkSigner -path "*/src/main/java/com/aefyr/pseudoapksigner/*" -name "*.java" > /tmp/pas_sources.txt
           if [ ! -s /tmp/pas_sources.txt ]; then
-            find /tmp/PseudoApkSigner -name "*.java" ! -path "*/test/*" ! -path "*/androidTest/*" > /tmp/pas_sources.txt
+            find /tmp/PseudoApkSigner -path "*/src/main/java/*.java" ! -path "/tmp/PseudoApkSigner/app/*" > /tmp/pas_sources.txt
           fi
+          echo "Compiling PseudoApkSigner sources:"
+          cat /tmp/pas_sources.txt
           javac -source 8 -target 8 -encoding UTF-8 \
             -classpath "${ANDROID_HOME}/platforms/android-29/android.jar" \
             -d /tmp/pas_classes @/tmp/pas_sources.txt
@@ -154,3 +169,6 @@ jobs:
         with:
           name: SAI-universal-apk
           path: out_apk
+```
+
+替换后再跑一次看看，这次 `PseudoApkSigner` 应该瞬间就能编成 `.jar`。
