@@ -1,16 +1,3 @@
-抓到了！看报错路径里的包名：
-> `/tmp/PseudoApkSigner/app/src/main/java/com/aefyr/pseudoapksignergui/...`
-
-原来 `PseudoApkSigner` 这个仓库里除了我们需要的纯 Java 核心库（`com.aefyr.pseudoapksigner`）之外，还带了一个用来演示的 `app/` 测试界面工程（`pseudoapksignergui`）。我们刚才用 `find` 扫源码时不小心把它的 `app/` 演示界面也一起抓进去用 `javac` 编了，它引用了 AndroidX Fragment 界面库，这才报了错。
-
----
-
-### 修复方法
-只需要把 `find` 条件收窄，**排除掉演示用的 `app/` 目录，只编译 `com/aefyr/pseudoapksigner/` 核心库源码**即可。
-
-把下面修改好的完整脚本替换进 `.github/workflows/build.yml` 再跑一次：
-
-```yaml
 name: Build SAI APK (Pure Official + Source)
 
 on:
@@ -169,6 +156,3 @@ jobs:
         with:
           name: SAI-universal-apk
           path: out_apk
-```
-
-替换后再跑一次看看，这次 `PseudoApkSigner` 应该瞬间就能编成 `.jar`。
