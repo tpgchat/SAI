@@ -1,0 +1,82 @@
+name: Build SAI APK (ARMv7 & ARMv8)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Universal APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 11
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '11'
+
+      - name: Gradle Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-sai-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Install Android SDK 29
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "${SDKMANAGER}" --licenses > /dev/null || true
+          set -o pipefail
+          "${SDKMANAGER}" "platforms;android-29" "build-tools;29.0.3" > /dev/null
+
+      - name: Patch Google Services & Build F-Droid Release
+        run: |
+          sed -i -e '/com.google.gms/d' -e '/com.google.firebase/d' build.gradle app/build.gradle
+          sed -i -e '/com.android.billingclient/d' app/build.gradle
+
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          chmod +x gradlew
+          ./gradlew :app:assembleFdroidRelease --console=plain --stacktrace
+
+      - name: Sign & Collect Universal APK
+        run: |
+          RAW_APK=$(find app/build/outputs/apk/fdroid/release -type f -name "*.apk" | head -n 1)
+          if [ -z "$RAW_APK" ]; then
+            echo "ERROR: Built APK not found!"
+            exit 1
+          fi
+          echo "Found built APK: $RAW_APK"
+
+          rm -f release.keystore
+          keytool -genkeypair -noprompt \
+            -keystore release.keystore \
+            -alias sai \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass 123456 \
+            -keypass 123456 \
+            -dname "CN=SAI, OU=Build, O=SAI, L=Unknown, ST=Unknown, C=US"
+
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME}/build-tools/"* | sort -V | tail -n 1)
+          mkdir -p out_apk
+          "${BUILD_TOOLS}/zipalign" -p -f 4 "$RAW_APK" aligned.apk
+          "${BUILD_TOOLS}/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias sai \
+            --ks-pass pass:123456 \
+            --key-pass pass:123456 \
+            --out out_apk/SAI-fdroid-universal.apk \
+            aligned.apk
+          "${BUILD_TOOLS}/apksigner" verify out_apk/SAI-fdroid-universal.apk
+          ls -lh out_apk/
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SAI-universal-apk
+          path: out_apk
