@@ -101,6 +101,15 @@ jobs:
           app_g = app_g.replace("def shizuku_version = '11.0.1'", "def shizuku_version = '11.0.3'")
           app_g = app_g.replace("rikka.shizuku:api:", "dev.rikka.shizuku:api:")
           app_g = app_g.replace("rikka.shizuku:provider:", "dev.rikka.shizuku:provider:")
+          app_g += (
+              "\nconfigurations.all {\n"
+              "    resolutionStrategy.eachDependency { details ->\n"
+              "        if (details.requested.group == 'com.google.android' && details.requested.name == 'flexbox') {\n"
+              "            details.useTarget 'com.github.google:flexbox-layout:2.0.1'\n"
+              "        }\n"
+              "    }\n"
+              "}\n"
+          )
           with open("app/build.gradle", "w", encoding="utf-8") as f:
               f.write(app_g)
           EOF
